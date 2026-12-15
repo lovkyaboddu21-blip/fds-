@@ -1,4 +1,5 @@
 import { Movie } from '../types';
+import { fetchBackendJson } from './apiBase';
 
 const trailerCache = new Map<string, string | null>();
 
@@ -17,14 +18,10 @@ export async function resolveTrailerYoutubeId(movie: Movie): Promise<string | nu
   });
   if (tmdbId) params.set('tmdbId', String(tmdbId));
 
-  try {
-    const res = await fetch(`http://localhost:3000/api/trailer?${params.toString()}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const ytId = data?.youtubeId || null;
-    trailerCache.set(movie.id, ytId);
-    return ytId;
-  } catch {
-    return null;
-  }
+  const data = await fetchBackendJson<{ youtubeId?: string }>('/api/trailer', params);
+  if (!data) return null;
+
+  const ytId = data.youtubeId || null;
+  trailerCache.set(movie.id, ytId);
+  return ytId;
 }

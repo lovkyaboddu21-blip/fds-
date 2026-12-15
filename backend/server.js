@@ -9,7 +9,9 @@ const path = require('path');
 const fs = require('fs');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const DEFAULT_PORT = Number(process.env.PORT) || 3000;
+const EXPLICIT_PORT = Boolean(process.env.PORT);
+const MAX_PORT_ATTEMPTS = 15;
 
 app.use(cors());
 app.use(express.json());
@@ -787,12 +789,30 @@ app.use((err, req, res, next) => {
   return res.status(500).json({ status: 'error', error: 'Internal server error' });
 });
 
-// Start Server
-app.listen(PORT, () => {
-  console.log(`\n============================================================`);
-  console.log(` CineMatch AI 3D: Spatial Cinema Engine Online`);
-  console.log(` URL: http://localhost:${PORT}`);
-  console.log(` Architecture: Pure Node.js + Express (Zero Python Runtime)`);
-  console.log(` Visuals: Three.js WebGL (r187) + GSAP 3D Spatial Theatre`);
-  console.log(`============================================================\n`);
-});
+/**
+ * Starts the Express server, automatically advancing to the next port on
+ * EADDRINUSE unless PORT was explicitly pinned in the environment.
+ */
+function startServer(port, attemptsLeft = MAX_PORT_ATTEMPTS) {
+  const server = app.listen(port, () => {
+    console.log(`\n============================================================`);
+    console.log(` CineMatch AI 3D: Spatial Cinema Engine Online`);
+    console.log(` URL: http://localhost:${port}`);
+    console.log(` Architecture: Pure Node.js + Express (Zero Python Runtime)`);
+    console.log(` Visuals: Three.js WebGL (r187) + GSAP 3D Spatial Theatre`);
+    console.log(`============================================================\n`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE' && !EXPLICIT_PORT && attemptsLeft > 0) {
+      const nextPort = port + 1;
+      console.warn(`[WARN] Port ${port} is already in use; switching to port ${nextPort}...`);
+      startServer(nextPort, attemptsLeft - 1);
+      return;
+    }
+    console.error(`[ERROR] Failed to start server on port ${port}: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+startServer(DEFAULT_PORT);

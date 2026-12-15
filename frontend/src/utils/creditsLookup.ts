@@ -1,4 +1,5 @@
 import { CastMember, Movie } from '../types';
+import { fetchBackendJson } from './apiBase';
 
 export interface ResolvedCredits {
   cast: CastMember[];
@@ -26,17 +27,13 @@ export async function resolveMovieCredits(movie: Movie): Promise<ResolvedCredits
   });
   if (tmdbId) params.set('tmdbId', String(tmdbId));
 
-  try {
-    const res = await fetch(`http://localhost:3000/api/credits?${params.toString()}`);
-    if (!res.ok) return { cast: [] };
-    const data = await res.json();
-    const resolved: ResolvedCredits = {
-      cast: Array.isArray(data?.cast) ? data.cast : [],
-      director: data?.director || undefined
-    };
-    creditsCache.set(movie.id, resolved);
-    return resolved;
-  } catch {
-    return { cast: [] };
-  }
+  const data = await fetchBackendJson<{ cast?: CastMember[]; director?: string }>('/api/credits', params);
+  if (!data) return { cast: [] };
+
+  const resolved: ResolvedCredits = {
+    cast: Array.isArray(data.cast) ? data.cast : [],
+    director: data.director || undefined
+  };
+  creditsCache.set(movie.id, resolved);
+  return resolved;
 }
