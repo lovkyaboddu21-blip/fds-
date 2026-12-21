@@ -559,6 +559,7 @@ app.get('/api/cinephile-wrapped', (req, res) => {
 });
 
 const trailerCache = new Map();
+const providersCache = new Map();
 
 function getTmdbApiKey() {
   if (process.env.TMDB_API_KEY) return process.env.TMDB_API_KEY.trim();
@@ -772,6 +773,203 @@ app.get('/api/trailer', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ status: 'error', youtubeId: null });
+  }
+});
+
+async function fetchJustWatchProviders(title, year, region = 'IN') {
+  if (!title) return null;
+  const cleanTitle = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const query = `
+    query GetWatchProviders($country: Country!, $searchQuery: String!) {
+      popularTitles(country: $country, first: 5, filter: { searchQuery: $searchQuery, objectTypes: [MOVIE] }) {
+        edges {
+          node {
+            content(country: $country, language: en) {
+              title
+              fullPath
+              originalReleaseYear
+            }
+            offers(country: $country, platform: WEB) {
+              monetizationType
+              standardWebURL
+              package {
+                packageId
+                clearName
+                shortName
+                icon(profile: S100, format: JPG)
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const res = await fetch('https://apis.justwatch.com/graphql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query,
+      variables: { country: region, searchQuery: cleanTitle }
+    }),
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  const edges = json?.data?.popularTitles?.edges || [];
+  if (edges.length === 0) return null;
+
+  const targetTitle = cleanTitle.toLowerCase();
+  const targetYear = Number(year) || 0;
+
+  // Pick the best matching movie by title + release year (reject unrelated remakes/old movies > 2 years apart)
+  let bestNode = null;
+  let bestScore = -1;
+  for (const edge of edges) {
+    const node = edge?.node;
+    const content = node?.content;
+    if (!content) continue;
+    const nodeTitle = (content.title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const nodeYear = Number(content.originalReleaseYear) || 0;
+    if (targetYear && nodeYear && Math.abs(nodeYear - targetYear) > 2) continue;
+    let score = 0;
+    if (nodeTitle === targetTitle) score += 100;
+    else if (nodeTitle.includes(targetTitle) || targetTitle.includes(nodeTitle)) score += 50;
+    if (targetYear && nodeYear) {
+      const diff = Math.abs(nodeYear - targetYear);
+      if (diff === 0) score += 40;
+      else if (diff === 1) score += 20;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestNode = node;
+    }
+  }
+  if (!bestNode) return null;
+
+  const offers = Array.isArray(bestNode?.offers) ? bestNode.offers : [];
+  const flatrate = [];
+  const free = [];
+  const rent = [];
+  const buy = [];
+
+  const pushUnique = (arr, seen, offer) => {
+    const pkg = offer?.package;
+    const id = pkg?.packageId;
+    const name = pkg?.clearName;
+    const url = offer?.standardWebURL;
+    if (!id || !name || !url || seen.has(id)) return;
+    seen.add(id);
+    arr.push({
+      id,
+      name,
+      logo: pkg.icon ? `https://images.justwatch.com${pkg.icon}` : null,
+      url
+    });
+  };
+
+  const seenFlat = new Set();
+  const seenFree = new Set();
+  const seenRent = new Set();
+  const seenBuy = new Set();
+
+  for (const offer of offers) {
+    const type = offer?.monetizationType;
+    if (type === 'FLATRATE') pushUnique(flatrate, seenFlat, offer);
+    else if (type === 'FREE' || type === 'ADS') pushUnique(free, seenFree, offer);
+    else if (type === 'RENT') pushUnique(rent, seenRent, offer);
+    else if (type === 'BUY') pushUnique(buy, seenBuy, offer);
+  }
+
+  if (flatrate.length === 0 && free.length === 0 && rent.length === 0 && buy.length === 0) {
+    return null;
+  }
+
+  const fullPath = bestNode?.content?.fullPath;
+  return {
+    region,
+    source: 'justwatch',
+    link: fullPath ? `https://www.justwatch.com${fullPath}` : null,
+    flatrate: [...flatrate, ...free].slice(0, 15),
+    rent: rent.slice(0, 10),
+    buy: buy.slice(0, 10)
+  };
+}
+
+// GET /api/watch-providers?tmdbId=...&title=...&year=...&region=IN
+app.get('/api/watch-providers', async (req, res) => {
+  const rawTmdbId = req.query.tmdbId ? String(req.query.tmdbId).trim() : '';
+  const title = req.query.title ? String(req.query.title).trim() : '';
+  const year = req.query.year ? String(req.query.year).trim() : '';
+  const requestedRegion = req.query.region ? String(req.query.region).trim().toUpperCase() : 'IN';
+  const cacheKey = `${rawTmdbId || `${title}::${year}`}::${requestedRegion}`;
+
+  if (providersCache.has(cacheKey)) {
+    return res.json({ status: 'ok', ...providersCache.get(cacheKey) });
+  }
+
+  // 1. Primary: JustWatch GraphQL (returns exact direct movie URLs on Netflix, Prime, JioHotstar, Zee5, Aha, etc.)
+  try {
+    const jw = await fetchJustWatchProviders(title, year, requestedRegion);
+    if (jw) {
+      providersCache.set(cacheKey, jw);
+      return res.json({ status: 'ok', ...jw });
+    }
+  } catch (_) {
+    // Fall through to TMDB if JustWatch fails
+  }
+
+  // 2. Fallback: TMDB watch providers
+  const apiKey = getTmdbApiKey();
+  if (!apiKey) {
+    return res.json({ status: 'not_found', region: requestedRegion, source: 'none', link: null, flatrate: [], rent: [], buy: [] });
+  }
+
+  try {
+    const tmdbId = await resolveTmdbMovieId(apiKey, rawTmdbId, title, year);
+    if (!tmdbId) {
+      return res.json({ status: 'not_found', region: requestedRegion, source: 'none', link: null, flatrate: [], rent: [], buy: [] });
+    }
+
+    const url = `https://api.themoviedb.org/3/movie/${encodeURIComponent(tmdbId)}/watch/providers?api_key=${encodeURIComponent(apiKey)}`;
+    const data = await fetchJsonWithRetry(url, 1);
+    const results = data?.results || {};
+
+    const regionKey = results[requestedRegion] ? requestedRegion : (results.IN ? 'IN' : (results.US ? 'US' : requestedRegion));
+    const entry = results[regionKey] || {};
+
+    const mapProviders = (list) => {
+      if (!Array.isArray(list)) return [];
+      const seen = new Set();
+      return list
+        .filter((p) => {
+          const id = p?.provider_id;
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        })
+        .sort((a, b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))
+        .slice(0, 8)
+        .map((p) => ({
+          id: p.provider_id,
+          name: p.provider_name,
+          logo: p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : null
+        }));
+    };
+
+    const payload = {
+      region: regionKey,
+      source: 'tmdb',
+      link: entry.link || null,
+      flatrate: mapProviders(entry.flatrate),
+      rent: mapProviders(entry.rent),
+      buy: mapProviders(entry.buy)
+    };
+
+    providersCache.set(cacheKey, payload);
+    return res.json({ status: 'ok', ...payload });
+  } catch (err) {
+    return res.json({ status: 'not_found', region: requestedRegion, source: 'none', link: null, flatrate: [], rent: [], buy: [] });
   }
 });
 

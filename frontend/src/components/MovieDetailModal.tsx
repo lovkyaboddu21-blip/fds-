@@ -3,6 +3,7 @@ import { X, Sparkles, Bookmark, Check, Calendar, Clock, Film, Star, Share2, Play
 import { CastMember, Movie } from '../types';
 import MoviePoster from './MoviePoster';
 import CastSection from './CastSection';
+import WhereToWatchSection from './WhereToWatchSection';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
 import { resolveTrailerYoutubeId } from '../utils/trailerLookup';
 import { resolveMovieCredits } from '../utils/creditsLookup';
@@ -254,6 +255,9 @@ export default function MovieDetailModal({
               {movie.overview}
             </p>
           </div>
+
+          {/* Where to Watch (OTT) */}
+          <WhereToWatchSection movie={movie} compact />
 
           {/* Top Billed Cast */}
           {resolvedCast.length > 0 && (

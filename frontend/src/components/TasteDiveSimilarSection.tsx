@@ -151,21 +151,53 @@ export default function TasteDiveSimilarSection({
 
       {/* Responsive Similar Cards Grid with Large Visual Impact */}
       <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6 sm:gap-7">
-        {similarMovies.slice(0, 10).map((movie, index) => {
-          // Calculate realistic match score descending from 98% down to 84%
-          const matchScore = Math.max(82, 98 - index * 2);
+        {similarMovies.slice(0, 10).map((movie) => {
+          const matchScore = movie.matchScore ?? 85;
           const isSaved = watchlist.some(w => w.id === movie.id);
+          const sameDirector =
+            Boolean(movie.director && sourceMovie.director && movie.director.trim().toLowerCase() === sourceMovie.director.trim().toLowerCase());
+          const matchPills: { label: string; tone: string }[] = [];
+          if (sameDirector) {
+            matchPills.push({ label: 'Same Director', tone: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60' });
+          }
+          for (const t of (movie.sharedThemes || []).slice(0, 2)) {
+            matchPills.push({ label: t, tone: 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60' });
+          }
+          if (matchPills.length < 3) {
+            for (const g of (movie.sharedGenres || []).slice(0, 3 - matchPills.length)) {
+              matchPills.push({ label: g, tone: 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-white/10' });
+            }
+          }
+          if (matchPills.length < 3) {
+            for (const m of (movie.sharedMoods || []).slice(0, 3 - matchPills.length)) {
+              matchPills.push({ label: m, tone: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60' });
+            }
+          }
 
           return (
-            <TasteDiveMovieCard
-              key={movie.id}
-              movie={movie}
-              onSelectMovie={onSelectMovie}
-              onFindSimilar={onFindSimilar}
-              isSaved={isSaved}
-              onToggleWatchlist={onToggleWatchlist}
-              matchScore={matchScore}
-            />
+            <div key={movie.id} className="flex flex-col gap-2">
+              <TasteDiveMovieCard
+                movie={movie}
+                onSelectMovie={onSelectMovie}
+                onFindSimilar={onFindSimilar}
+                isSaved={isSaved}
+                onToggleWatchlist={onToggleWatchlist}
+                matchScore={matchScore}
+              />
+              {matchPills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 px-0.5">
+                  {matchPills.slice(0, 3).map((pill, i) => (
+                    <span
+                      key={`${movie.id}-pill-${i}`}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border capitalize ${pill.tone}`}
+                    >
+                      <span className="opacity-70">✓</span>
+                      {pill.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

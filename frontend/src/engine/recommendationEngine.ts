@@ -22,17 +22,132 @@ export const VISIT_SHUFFLED_MOVIES: Movie[] = [
   ...MOVIES.filter((movie) => movie.language !== 'Telugu'),
 ];
 
+// ---------------------------------------------------------------------------
+// Precomputed TF-IDF + IDF Rare-Tag Index (pure TypeScript, built once lazily)
+// ---------------------------------------------------------------------------
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'his', 'her',
+  'their', 'they', 'them', 'who', 'what', 'when', 'where', 'while', 'about',
+  'after', 'before', 'over', 'under', 'through', 'between', 'against', 'when',
+  'film', 'movie', 'story', 'life', 'world', 'one', 'two', 'new', 'must', 'will',
+  'has', 'have', 'had', 'are', 'was', 'were', 'been', 'being', 'can', 'could',
+  'also', 'more', 'most', 'only', 'very', 'just', 'then', 'than', 'but', 'not',
+  'out', 'off', 'own', 'him', 'she', 'its', 'our', 'your', 'all', 'any', 'both',
+  'each', 'other', 'some', 'such', 'same', 'how', 'why', 'man', 'woman', 'young'
+]);
+
+function lightStem(token: string): string {
+  if (token.length <= 4) return token;
+  if (token.endsWith('ing') && token.length > 5) return token.slice(0, -3);
+  if (token.endsWith('ies') && token.length > 5) return token.slice(0, -3) + 'y';
+  if (token.endsWith('ed') && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith('es') && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith('s') && token.length > 4 && !token.endsWith('ss')) return token.slice(0, -1);
+  return token;
+}
+
+function tokenizeText(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !STOP_WORDS.has(w))
+    .map(lightStem);
+}
+
+interface TfidfIndex {
+  vectors: Map<string, { weights: Map<string, number>; norm: number }>;
+  tagIdf: Map<string, number>;
+}
+
+let cachedIndex: TfidfIndex | null = null;
+
+function getTfidfIndex(): TfidfIndex {
+  if (cachedIndex) return cachedIndex;
+
+  const docCount = MOVIES.length || 1;
+  const termDf = new Map<string, number>();
+  const tagDf = new Map<string, number>();
+  const docTokens = new Map<string, Map<string, number>>();
+
+  for (const movie of MOVIES) {
+    const tf = new Map<string, number>();
+    const addWeighted = (raw: string, weight: number) => {
+      for (const tok of tokenizeText(raw)) {
+        tf.set(tok, (tf.get(tok) || 0) + weight);
+      }
+    };
+
+    // Weight structured tags higher than overview prose
+    for (const t of movie.themes) {
+      addWeighted(t, 3);
+      const k = `t:${t.trim().toLowerCase()}`;
+      tagDf.set(k, (tagDf.get(k) || 0) + 1);
+    }
+    for (const g of movie.genres) {
+      addWeighted(g, 2);
+      const k = `g:${g.trim().toLowerCase()}`;
+      tagDf.set(k, (tagDf.get(k) || 0) + 1);
+    }
+    for (const m of movie.mood) {
+      addWeighted(m, 2);
+      const k = `m:${m.trim().toLowerCase()}`;
+      tagDf.set(k, (tagDf.get(k) || 0) + 1);
+    }
+    if (movie.overview) {
+      addWeighted(movie.overview, 1);
+    }
+
+    docTokens.set(movie.id, tf);
+    for (const tok of tf.keys()) {
+      termDf.set(tok, (termDf.get(tok) || 0) + 1);
+    }
+  }
+
+  const tagIdf = new Map<string, number>();
+  for (const [k, df] of tagDf.entries()) {
+    tagIdf.set(k, Math.log((docCount + 1) / (df + 1)) + 1);
+  }
+
+  const vectors = new Map<string, { weights: Map<string, number>; norm: number }>();
+  for (const [id, tf] of docTokens.entries()) {
+    const weights = new Map<string, number>();
+    let sumSq = 0;
+    for (const [tok, count] of tf.entries()) {
+      const df = termDf.get(tok) || 1;
+      const idf = Math.log((docCount + 1) / (df + 1)) + 1;
+      const w = (1 + Math.log(count)) * idf;
+      weights.set(tok, w);
+      sumSq += w * w;
+    }
+    vectors.set(id, { weights, norm: Math.sqrt(sumSq) || 1 });
+  }
+
+  cachedIndex = { vectors, tagIdf };
+  return cachedIndex;
+}
+
+function computeCosineSimilarity(
+  a: { weights: Map<string, number>; norm: number } | undefined,
+  b: { weights: Map<string, number>; norm: number } | undefined
+): number {
+  if (!a || !b) return 0;
+  // Iterate over the smaller vector for speed
+  const [small, large] = a.weights.size <= b.weights.size ? [a, b] : [b, a];
+  let dot = 0;
+  for (const [tok, w] of small.weights.entries()) {
+    const other = large.weights.get(tok);
+    if (other !== undefined) dot += w * other;
+  }
+  return dot / (a.norm * b.norm);
+}
+
 /**
- * Finds similar films based on shared narrative themes, genres, and mood.
- * Supports dynamic neural hybrid weighting between content similarity (themes/genres)
- * and collaborative rating balance (alpha).
- * 
- * Generates human-readable "Why this match?" explanations strictly based on shared tags.
- * 
- * @param sourceMovie - The reference film selected by the user
- * @param targetLanguage - Optional language filter (e.g. 'Malayalam', 'All')
- * @param limit - Maximum number of recommendations to return (default 5)
- * @param alpha - Neural hybrid balance factor (0.0 = collaborative/rating bias, 1.0 = pure metadata overlap)
+ * Finds similar films using IDF-weighted tags, overview TF-IDF cosine similarity,
+ * director/cast boost, release-era proximity, quality rating balance (alpha),
+ * and franchise/director diversity capping.
  */
 export function findSimilarMovies(
   sourceMovie: Movie, 
@@ -42,6 +157,9 @@ export function findSimilarMovies(
 ): RecommendationMatch[] {
   if (!sourceMovie) return [];
 
+  const { vectors, tagIdf } = getTfidfIndex();
+  const sourceVec = vectors.get(sourceMovie.id);
+
   // Filter pool by language if specified
   const pool = MOVIES.filter(m => {
     if (m.id === sourceMovie.id) return false;
@@ -49,29 +167,66 @@ export function findSimilarMovies(
     return true;
   });
 
+  // Precompute max possible IDF-weighted tag score for the source movie
+  const getTagWeight = (prefix: string, tag: string, baseWeight: number) =>
+    baseWeight * (tagIdf.get(`${prefix}:${tag.trim().toLowerCase()}`) || 1);
+
+  const maxPossibleTagScore =
+    sourceMovie.themes.reduce((s, t) => s + getTagWeight('t', t, 2.0), 0) +
+    sourceMovie.genres.reduce((s, g) => s + getTagWeight('g', g, 1.5), 0) +
+    sourceMovie.mood.reduce((s, m) => s + getTagWeight('m', m, 1.0), 0);
+
   const scoredMovies = pool.map(candidate => {
-    // 1. Content Similarity: shared themes + genres + mood
+    // 1. Content Similarity: IDF-weighted tags (55%) + overview/metadata TF-IDF cosine (45%)
     const sharedThemes = candidate.themes.filter(t => sourceMovie.themes.includes(t));
     const sharedGenres = candidate.genres.filter(g => sourceMovie.genres.includes(g));
     const sharedMoods = candidate.mood.filter(m => sourceMovie.mood.includes(m));
 
-    const totalSharedTags = sharedThemes.length * 2.0 + sharedGenres.length * 1.5 + sharedMoods.length * 1.0;
-    const maxPossibleTags = (sourceMovie.themes.length * 2.0) + (sourceMovie.genres.length * 1.5) + (sourceMovie.mood.length * 1.0);
-    const contentScore = maxPossibleTags > 0 ? (totalSharedTags / maxPossibleTags) : 0;
+    const sharedTagScore =
+      sharedThemes.reduce((s, t) => s + getTagWeight('t', t, 2.0), 0) +
+      sharedGenres.reduce((s, g) => s + getTagWeight('g', g, 1.5), 0) +
+      sharedMoods.reduce((s, m) => s + getTagWeight('m', m, 1.0), 0);
+
+    const idfTagScore = maxPossibleTagScore > 0 ? Math.min(1, sharedTagScore / maxPossibleTagScore) : 0;
+    const tfidfCosine = computeCosineSimilarity(sourceVec, vectors.get(candidate.id));
+    const contentScore = (idfTagScore * 0.55) + (tfidfCosine * 0.45);
 
     // 2. Collaborative / Quality Score: Normalized rating
     const ratingScore = candidate.rating ? (candidate.rating / 10) : 0.8;
     const collaborativeScore = ratingScore;
 
-    // 3. Dynamic Neural Hybrid Score (clamped alpha between 0 and 1)
-    const effectiveAlpha = Math.max(0, Math.min(1, alpha));
-    const similarityScore = (contentScore * effectiveAlpha) + (collaborativeScore * (1 - effectiveAlpha));
-    const matchScore = Math.round(similarityScore * 100);
+    // 3. Same Director & Shared Lead Cast Boost
+    const sameDirector = Boolean(
+      candidate.director &&
+      sourceMovie.director &&
+      candidate.director.trim().toLowerCase() === sourceMovie.director.trim().toLowerCase()
+    );
+    const sourceCastNames = new Set((sourceMovie.cast || []).slice(0, 6).map(c => c.name.trim().toLowerCase()));
+    const sharedCast = (candidate.cast || [])
+      .slice(0, 6)
+      .filter(c => sourceCastNames.has(c.name.trim().toLowerCase()))
+      .map(c => c.name.trim());
+    const peopleBoost = (sameDirector ? 0.12 : 0) + Math.min(sharedCast.length * 0.05, 0.10);
 
-    // 4. Generate Explainable AI metadata ("Why this match?")
+    // 4. Release Era Proximity Bonus
+    const yearDiff = (sourceMovie.year && candidate.year) ? Math.abs(candidate.year - sourceMovie.year) : 99;
+    const eraBoost = yearDiff <= 5 ? 0.04 : (yearDiff <= 10 ? 0.02 : 0);
+
+    // 5. Dynamic Neural Hybrid Score (clamped alpha between 0 and 1, final score capped at 100%)
+    const effectiveAlpha = Math.max(0, Math.min(1, alpha));
+    const similarityScore = (contentScore * effectiveAlpha) + (collaborativeScore * (1 - effectiveAlpha)) + peopleBoost + eraBoost;
+    const matchScore = Math.min(99, Math.round(similarityScore * 100));
+
+    // 6. Generate Explainable AI metadata ("Why this match?")
     let matchExplanation = '';
     const reasons: string[] = [];
 
+    if (sameDirector) {
+      reasons.push(`visionary direction by ${candidate.director}`);
+    }
+    if (sharedCast.length > 0) {
+      reasons.push(`shared cast (${sharedCast.slice(0, 2).join(', ')})`);
+    }
     if (sharedThemes.length > 0) {
       reasons.push(`narrative themes (${sharedThemes.slice(0, 2).join(', ')})`);
     }
@@ -82,12 +237,8 @@ export function findSimilarMovies(
       reasons.push(`pacing tone (${sharedMoods.slice(0, 2).join(', ')})`);
     }
 
-    if (candidate.director && candidate.director === sourceMovie.director) {
-      reasons.unshift(`visionary direction by ${candidate.director}`);
-    }
-
     if (reasons.length > 0) {
-      matchExplanation = `Recommended for shared ${reasons.join(' and ')}.`;
+      matchExplanation = `Recommended for ${reasons.join(' and ')}.`;
     } else {
       matchExplanation = `High global cinematic acclaim in ${candidate.language} cinema.`;
     }
@@ -106,7 +257,47 @@ export function findSimilarMovies(
   // Sort descending by calculated hybrid similarity score
   scoredMovies.sort((a, b) => b.matchScore - a.matchScore);
 
-  return scoredMovies.slice(0, limit);
+  // Apply diversity cap: avoid filling results with sequels from the same franchise or same director
+  const getFranchiseKey = (title: string): string => {
+    const cleaned = title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .split(/[:\-–]/)[0]
+      .replace(/\b(part|chapter|vol|volume)\b.*$/i, '')
+      .replace(/\b(\d+|ii|iii|iv|v)\b$/i, '')
+      .trim();
+    return cleaned.split(/\s+/).slice(0, 2).join(' ');
+  };
+
+  const diversified: RecommendationMatch[] = [];
+  const deferred: RecommendationMatch[] = [];
+  const franchiseCounts = new Map<string, number>();
+  const directorCounts = new Map<string, number>();
+
+  for (const movie of scoredMovies) {
+    const fKey = getFranchiseKey(movie.title);
+    const dKey = (movie.director || '').trim().toLowerCase();
+    const fCount = franchiseCounts.get(fKey) || 0;
+    const dCount = dKey ? (directorCounts.get(dKey) || 0) : 0;
+
+    if (fCount < 2 && dCount < 2) {
+      diversified.push(movie);
+      franchiseCounts.set(fKey, fCount + 1);
+      if (dKey) directorCounts.set(dKey, dCount + 1);
+    } else {
+      deferred.push(movie);
+    }
+
+    if (diversified.length >= limit) break;
+  }
+
+  // Fill remaining slots from deferred movies if needed so we always return up to `limit`
+  if (diversified.length < limit) {
+    diversified.push(...deferred.slice(0, limit - diversified.length));
+  }
+
+  return diversified;
 }
 
 /**

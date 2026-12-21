@@ -4,6 +4,7 @@ import TasteDiveReactionButtons from './TasteDiveReactionButtons';
 import TasteDiveSimilarSection from './TasteDiveSimilarSection';
 import TasteDiveCrossCategoryMusic from './TasteDiveCrossCategoryMusic';
 import CastSection from './CastSection';
+import WhereToWatchSection from './WhereToWatchSection';
 import { Link2, Bookmark, ChevronDown, Play, X, Star, Heart, ArrowLeft } from 'lucide-react';
 import MoviePoster from './MoviePoster';
 import { audioSynthesizer } from '../utils/audioSynthesizer';
@@ -36,6 +37,7 @@ export default function TasteDiveMovieDetailPage({
 }: TasteDiveMovieDetailPageProps) {
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [isInlineTrailerPlaying, setIsInlineTrailerPlaying] = useState(false);
+  const [showStickyBar, setShowStickyBar] = useState(false);
   const [resolvedYoutubeId, setResolvedYoutubeId] = useState<string | null>(movie.trailerYoutubeId || null);
   const [resolvedCast, setResolvedCast] = useState<CastMember[]>(movie.cast || []);
   const [resolvedDirector, setResolvedDirector] = useState<string>(movie.director || '');
@@ -73,6 +75,14 @@ export default function TasteDiveMovieDetailPage({
     setIsLiked(nextLiked);
     window.dispatchEvent(new CustomEvent('cinemind-reaction-updated', { detail: { itemId: movie.id } }));
   };
+
+  // Show sticky glass mini-header once scrolled past the hero banner
+  useEffect(() => {
+    const onScroll = () => setShowStickyBar(window.scrollY > 360);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Close trailer modal on Escape
   useEffect(() => {
@@ -124,6 +134,63 @@ export default function TasteDiveMovieDetailPage({
 
   return (
     <div className="w-full bg-white text-slate-900 min-h-screen text-left">
+
+      {/* Sticky Glass Mini-Header (fades in after scrolling past hero) */}
+      <div
+        className={`fixed top-0 left-0 right-0 z-40 transition-all duration-300 backdrop-blur-xl bg-white/85 dark:bg-slate-950/85 border-b border-slate-200/80 dark:border-white/10 shadow-sm ${
+          showStickyBar
+            ? 'translate-y-0 opacity-100 pointer-events-auto'
+            : '-translate-y-full opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-slate-800 dark:text-white transition shrink-0 cursor-pointer"
+              title="Back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate leading-tight">
+                {movie.title} <span className="font-normal text-slate-400">({movie.year})</span>
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
+                <span>{imdbScore}/10</span>
+                <span className="opacity-50">•</span>
+                <span>{movie.language}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsTrailerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span className="hidden sm:inline">Trailer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleWatchlist(movie)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                isSaved
+                  ? 'bg-[#00D1B2]/15 border-[#00D1B2]/50 text-[#00A38B] dark:text-[#00D1B2]'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:border-[#00D1B2]/60'
+              }`}
+              title={isSaved ? 'Saved in Watchlist' : 'Save to Watchlist'}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+              <span className="hidden sm:inline">{isSaved ? 'Saved' : 'Watchlist'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
       
       {/* ========================================================================= */}
       {/* 1. VIBRANT MOVIE-TINTED FROSTED-BACKDROP HERO BANNER                      */}
@@ -363,9 +430,9 @@ export default function TasteDiveMovieDetailPage({
               type="button"
               onClick={() => onOpenDetails(movie)}
               className="px-4 py-2.5 rounded-xl bg-slate-100/90 dark:bg-slate-900 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-white/10 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="View full movie details"
             >
-              <span>Rate & Review</span>
-              <span className="text-amber-400">★★★★★</span>
+              <span>Movie Details</span>
             </button>
           </div>
 
@@ -414,19 +481,29 @@ export default function TasteDiveMovieDetailPage({
                 ))}
               </div>
             )}
+
+            {/* Where to Watch (OTT) */}
+            <div className="pt-4">
+              <WhereToWatchSection movie={movie} />
+            </div>
           </div>
 
-          {/* Right Column (40%): IMDb, Trailer & Cast */}
+          {/* Right Column (40%): TMDB Rating & Trailer */}
           <div className="lg:col-span-5 space-y-6 text-left">
             
-            {/* IMDb Rating Card */}
+            {/* TMDB Rating Card (actual dataset source) */}
             <div className="inline-flex items-center gap-4 px-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 shadow-2xs">
-              <div className="px-2.5 py-1 rounded-md bg-amber-400 text-slate-950 text-xs font-black tracking-wider font-mono">
-                IMDb
+              <div className="px-2.5 py-1 rounded-md bg-[#01B4E4] text-slate-950 text-xs font-black tracking-wider font-mono">
+                TMDB
               </div>
               <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
                 {imdbScore}<span className="text-sm text-slate-400 font-normal">/10</span>
               </div>
+              {movie.voteCount && (
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  {movie.voteCount} votes
+                </span>
+              )}
             </div>
 
             {/* Trailer Card (Screenshot 2) with Inline & Modal Playback */}

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { MOVIES } from '../catalog_store/catalog';
 import { shuffleItems } from '../engine/recommendationEngine';
-import { audioSynthesizer } from '../utils/audioSynthesizer';
 import CineMindLogo from './CineMindLogo';
 
 interface IntroSplashPortalProps {
@@ -14,7 +13,6 @@ export default function IntroSplashPortal({ onEnter }: IntroSplashPortalProps) {
 
   const handleDismiss = () => {
     if (isExiting) return;
-    audioSynthesizer.playSelectSound();
     setIsExiting(true);
     setTimeout(() => {
       onEnter();
@@ -66,12 +64,14 @@ export default function IntroSplashPortal({ onEnter }: IntroSplashPortalProps) {
       onPointerDown={handleDismiss}
       onPointerMove={handlePointerMove}
       className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#030407] cursor-pointer transition-all duration-500 select-none ${
-        isExiting ? 'opacity-0 scale-[2.2] blur-sm pointer-events-none' : 'opacity-100 scale-100'
+        isExiting ? 'opacity-0 scale-[1.15] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       title="Tap anywhere to enter"
     >
-      {/* Electric Coral + Teal Core Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full bg-[radial-gradient(circle,rgba(0,209,178,0.22)_0%,rgba(231,90,60,0.16)_42%,transparent_72%)] blur-3xl pointer-events-none" />
+      {/* Electric Coral + Teal Core Glow & Volumetric Projector Haze */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[820px] h-[820px] rounded-full bg-[radial-gradient(circle,rgba(0,209,178,0.24)_0%,rgba(231,90,60,0.16)_42%,transparent_72%)] blur-3xl pointer-events-none" />
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1100px] h-[2px] bg-gradient-to-r from-transparent via-[#00D1B2]/35 to-transparent blur-sm pointer-events-none" />
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[680px] h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none" />
 
       {/* OUTER LAYER (INT 1): 3D Hyperspace Movie Poster Tunnel */}
       <div
@@ -96,13 +96,14 @@ export default function IntroSplashPortal({ onEnter }: IntroSplashPortalProps) {
             }
           >
             <div
-              className="w-24 sm:w-32 aspect-[2/3] rounded-2xl overflow-hidden bg-slate-900 opacity-80"
+              className="relative w-24 sm:w-32 aspect-[2/3] rounded-2xl overflow-hidden bg-slate-950 opacity-85 ring-1 ring-inset ring-white/20"
               style={{
-                border: `1.5px solid ${accent}55`,
-                boxShadow: `0 0 24px ${accent}2a, 0 18px 40px rgba(0,0,0,0.85)`
+                border: `1.5px solid ${accent}66`,
+                boxShadow: `0 0 28px ${accent}33, 0 22px 48px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.25)`
               }}
             >
               <img src={movie.poster} alt={movie.title} className="w-full h-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-black/60 pointer-events-none" />
             </div>
           </div>
         ))}
@@ -122,14 +123,14 @@ export default function IntroSplashPortal({ onEnter }: IntroSplashPortalProps) {
             return (
               <div
                 key={`cyl-${movie.id}`}
-                className="absolute inset-0 rounded-2xl overflow-hidden border border-white/25 shadow-[0_0_28px_rgba(0,209,178,0.22)] bg-slate-900"
+                className="absolute inset-0 rounded-2xl overflow-hidden border border-white/30 ring-1 ring-inset ring-white/20 shadow-[0_0_32px_rgba(0,209,178,0.26),0_24px_50px_rgba(0,0,0,0.9)] bg-slate-950"
                 style={{
                   transform: `rotateY(${angle}deg) translateZ(470px)`,
                   backfaceVisibility: 'visible'
                 }}
               >
                 <img src={movie.poster} alt={movie.title} className="w-full h-full object-cover" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-white/10" />
+                <div className="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-black/75 pointer-events-none" />
               </div>
             );
           })}

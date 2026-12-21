@@ -61348,7 +61348,7 @@ export const MOVIES: Movie[] = [
     ],
     "overview": "An honest cop's discovery of a mysterious body launches a high-stakes investigation, forcing him to uncover a dark web of secrets hidden beneath the city's surface.",
     "poster": "https://image.tmdb.org/t/p/w500/mIK5YnqQWKZxyQgaeDDVywUxNWo.jpg",
-    "backdrop": "https://image.tmdb.org/t/p/w1280/tTqN3rWnC8myPOzGR9GMuocrm3s.jpg",
+    "backdrop": "https://image.tmdb.org/t/p/w500/mIK5YnqQWKZxyQgaeDDVywUxNWo.jpg",
     "rating": 7.6,
     "voteCount": "5.2k",
     "colorAccent": "#E75A3C",

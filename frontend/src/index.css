@@ -351,10 +351,13 @@ input[type=range]::-webkit-slider-thumb:hover {
     transform: translate3d(var(--wx), var(--wy), -1600px) scale(0.45) rotate(var(--wr));
   }
   18% {
-    opacity: 0.92;
+    opacity: 0.94;
+  }
+  55% {
+    opacity: 0.98;
   }
   82% {
-    opacity: 0.92;
+    opacity: 0.9;
   }
   100% {
     opacity: 0;

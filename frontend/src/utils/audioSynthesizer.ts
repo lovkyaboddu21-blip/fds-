@@ -9,7 +9,7 @@
  */
 class CineMindAudio {
   private ctx: AudioContext | null = null;
-  public isMuted: boolean = false;
+  public isMuted: boolean = true;
 
   private initContext() {
     if (!this.ctx && typeof window !== 'undefined') {

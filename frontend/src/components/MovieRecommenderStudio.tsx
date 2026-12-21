@@ -344,32 +344,8 @@ export default function MovieRecommenderStudio({
                   {currentMovie.overview}
                 </p>
 
-                {/* AI Signal Breakdown & Quick Actions */}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300">
-                      <Brain className="w-3.5 h-3.5 text-[#E75A3C]" />
-                      <span>Plot Weight: <strong>{(alpha * 100).toFixed(0)}%</strong></span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300">
-                      <Sparkles className="w-3.5 h-3.5 text-[#00D1B2]" />
-                      <span>Audience Weight: <strong>{((1 - alpha) * 100).toFixed(0)}%</strong></span>
-                    </span>
-                    {contentSectorMovies[0] && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioSynthesizer.playSelectSound();
-                          setSelectedMovieId(contentSectorMovies[0].id);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition cursor-pointer"
-                        title="Switch to top AI match"
-                      >
-                        <span>Top AI Match: <strong>{contentSectorMovies[0].title}</strong> ({contentSectorMovies[0].similarityScore ?? 92}%)</span>
-                      </button>
-                    )}
-                  </div>
-
+                {/* Quick Actions */}
+                <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-end gap-3">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"

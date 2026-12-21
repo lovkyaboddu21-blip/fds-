@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { User } from 'lucide-react';
 import { CastMember } from '../types';
 
 interface CastPortraitCardProps {
   actor: CastMember;
   compact?: boolean;
 }
+
+const wikiAvatarCache = new Map<string, string | null>();
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -14,14 +15,102 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function getAvatarGradient(name: string): string {
+  const gradients = [
+    'from-teal-500/80 via-cyan-600/80 to-slate-900',
+    'from-orange-500/80 via-rose-600/80 to-slate-900',
+    'from-indigo-500/80 via-blue-600/80 to-slate-900',
+    'from-emerald-500/80 via-teal-700/80 to-slate-900',
+    'from-violet-500/80 via-purple-700/80 to-slate-900',
+    'from-amber-500/80 via-orange-600/80 to-slate-900'
+  ];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return gradients[hash % gradients.length];
+}
+
+function normalizePersonName(name: string): string {
+  return name
+    .replace(/\s*\([^)]*\)\s*/g, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+async function fetchWikipediaPortrait(name: string): Promise<string | null> {
+  const key = normalizePersonName(name);
+  if (!key) return null;
+  if (wikiAvatarCache.has(key)) return wikiAvatarCache.get(key) ?? null;
+
+  try {
+    // Only match exact Wikipedia titles (never fuzzy search, which can return the wrong actor)
+    const titlesToTry = [
+      name.trim(),
+      `${name.trim()} (actor)`,
+      `${name.trim()} (actress)`
+    ].map(encodeURIComponent).join('|');
+
+    const url = `https://en.wikipedia.org/w/api.php?action=query&titles=${titlesToTry}&prop=pageimages&piprop=thumbnail&pithumbsize=400&redirects=1&format=json&origin=*`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) {
+      wikiAvatarCache.set(key, null);
+      return null;
+    }
+    const data = await res.json();
+    const pages = data?.query?.pages;
+    if (pages) {
+      for (const page of Object.values(pages) as { title?: string; thumbnail?: { source?: string } }[]) {
+        if (!page?.title || !page?.thumbnail?.source) continue;
+        // Double-check normalized title matches the actor name so redirects never show the wrong person
+        if (normalizePersonName(page.title) === key) {
+          wikiAvatarCache.set(key, page.thumbnail.source);
+          return page.thumbnail.source;
+        }
+      }
+    }
+  } catch {
+    // Ignore network errors — fall back cleanly to styled monogram card
+  }
+  wikiAvatarCache.set(key, null);
+  return null;
+}
+
 function CastPortraitCard({ actor, compact = false }: CastPortraitCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgSrc, setImgSrc] = useState<string | null>(actor.avatar || null);
+  const [triedWiki, setTriedWiki] = useState(false);
 
   useEffect(() => {
-    setImgFailed(false);
-  }, [actor.avatar]);
+    let active = true;
+    if (actor.avatar) {
+      setImgSrc(actor.avatar);
+      setTriedWiki(false);
+    } else {
+      setImgSrc(null);
+      setTriedWiki(true);
+      fetchWikipediaPortrait(actor.name).then((url) => {
+        if (active && url) setImgSrc(url);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [actor.avatar, actor.name]);
 
-  const showImage = Boolean(actor.avatar && !imgFailed);
+  const handleImageError = () => {
+    if (!triedWiki) {
+      setTriedWiki(true);
+      setImgSrc(null);
+      fetchWikipediaPortrait(actor.name).then((url) => {
+        if (url) setImgSrc(url);
+      });
+    } else {
+      setImgSrc(null);
+    }
+  };
 
   return (
     <div
@@ -30,21 +119,25 @@ function CastPortraitCard({ actor, compact = false }: CastPortraitCardProps) {
       }`}
     >
       <div className="relative aspect-[3/4] w-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex items-center justify-center">
-        {showImage ? (
+        {imgSrc ? (
           <img
-            src={actor.avatar}
+            src={imgSrc}
             alt={actor.name}
             referrerPolicy="no-referrer"
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={handleImageError}
             className="w-full h-full object-cover object-top"
           />
         ) : (
-          <div className="flex flex-col items-center justify-center gap-1.5 text-slate-400 dark:text-slate-500 p-3 text-center">
-            <div className="w-12 h-12 rounded-full bg-slate-300/70 dark:bg-slate-700/70 flex items-center justify-center text-sm font-black text-slate-700 dark:text-slate-200">
+          <div
+            className={`w-full h-full bg-gradient-to-br ${getAvatarGradient(actor.name)} flex flex-col items-center justify-center p-3 text-center select-none`}
+          >
+            <div className="w-14 h-14 rounded-full bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center text-lg font-black text-white shadow-lg">
               {getInitials(actor.name)}
             </div>
-            <User className="w-3.5 h-3.5 opacity-60" />
+            <span className="mt-2 text-[10px] font-mono uppercase tracking-wider text-white/75">
+              No Photo
+            </span>
           </div>
         )}
       </div>
