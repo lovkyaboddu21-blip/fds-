@@ -43,8 +43,8 @@ interface VibeProfile {
 const VIBE_PROFILES: VibeProfile[] = [
   {
     id: 'adrenaline',
-    name: 'Adrenaline Rush',
-    tagline: 'High-stakes blockbusters, relentless chases & jaw-dropping set-pieces',
+    name: 'Action Movies',
+    tagline: 'Fast-paced fights, chases & thrilling moments',
     emoji: '🚀',
     primary: ['Action', 'Thriller'],
     secondary: ['Adventure'],
@@ -52,8 +52,8 @@ const VIBE_PROFILES: VibeProfile[] = [
   },
   {
     id: 'mindbending',
-    name: 'Mind-Bending Puzzle',
-    tagline: 'Psychological twists, temporal paradoxes & brain-teasing reality shifts',
+    name: 'Sci-Fi & Mystery',
+    tagline: 'Smart twists, mysteries & future stories',
     emoji: '🧠',
     primary: ['Sci-Fi', 'Mystery'],
     secondary: ['Thriller'],
@@ -61,8 +61,8 @@ const VIBE_PROFILES: VibeProfile[] = [
   },
   {
     id: 'emotional',
-    name: 'Deep Emotion & Heart',
-    tagline: 'Soul-stirring human connections, poignant romances & tears of catharsis',
+    name: 'Drama & Romance',
+    tagline: 'Emotional stories, love & family bonds',
     emoji: '🎭',
     primary: ['Drama', 'Romance'],
     secondary: [],
@@ -70,8 +70,8 @@ const VIBE_PROFILES: VibeProfile[] = [
   },
   {
     id: 'purefun',
-    name: 'Pure Laughs & Joy',
-    tagline: 'Stress-busting comedies, lighthearted banter & feel-good comfort cinema',
+    name: 'Comedy Movies',
+    tagline: 'Fun, lighthearted & feel-good movies',
     emoji: '😂',
     primary: ['Comedy'],
     secondary: ['Adventure', 'Animation'],
@@ -79,8 +79,8 @@ const VIBE_PROFILES: VibeProfile[] = [
   },
   {
     id: 'gritty',
-    name: 'Dark, Gritty & Noir',
-    tagline: 'Underworld crime sagas, morally grey anti-heroes & brooding atmosphere',
+    name: 'Crime & Thriller',
+    tagline: 'Crime stories, police cases & suspense',
     emoji: '🕯️',
     primary: ['Crime'],
     secondary: ['Thriller', 'Mystery'],
@@ -88,8 +88,8 @@ const VIBE_PROFILES: VibeProfile[] = [
   },
   {
     id: 'mythic',
-    name: 'Mythological Epics',
-    tagline: 'Colossal kingdom lore, ancient folklore heroes & magnificent scale',
+    name: 'Fantasy & History',
+    tagline: 'Epic stories, kingdoms & historical tales',
     emoji: '👑',
     primary: ['Fantasy', 'History'],
     secondary: ['Action', 'Adventure', 'Drama'],
@@ -229,7 +229,9 @@ export default function CineVibeMatcher({
               }`}
             >
               <div className="text-3xl mb-2.5 transform group-hover:scale-115 transition-transform duration-300 ease-out">{vibe.emoji}</div>
-              <div className="font-black text-sm tracking-tight leading-snug font-display">{vibe.name}</div>
+              <div className={`font-black text-sm tracking-tight leading-snug font-display ${
+                isSelected ? 'text-white dark:text-slate-900' : 'text-slate-900 dark:text-white'
+              }`}>{vibe.name}</div>
               <div className={`text-[10px] mt-1.5 line-clamp-2 leading-relaxed ${
                 isSelected ? 'text-slate-300 dark:text-slate-600 font-medium' : 'text-slate-400 dark:text-slate-500'
               }`}>
