@@ -849,13 +849,15 @@ async function fetchJustWatchProviders(title, year, region = 'IN') {
   const targetTitle = cleanTitle.toLowerCase();
   const targetYear = Number(year) || 0;
 
-  // Pick the best matching movie by title + release year (reject unrelated remakes/old movies > 2 years apart)
+  // Pick the best matching movie by title + release year (reject unrelated remakes > 2 years apart, prefer entries that actually have offers)
   let bestNode = null;
   let bestScore = -1;
   for (const edge of edges) {
     const node = edge?.node;
     const content = node?.content;
     if (!content) continue;
+    const nodeOffers = Array.isArray(node.offers) ? node.offers : [];
+    if (nodeOffers.length === 0) continue;
     const nodeTitle = (content.title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
     const nodeYear = Number(content.originalReleaseYear) || 0;
     if (targetYear && nodeYear && Math.abs(nodeYear - targetYear) > 2) continue;
