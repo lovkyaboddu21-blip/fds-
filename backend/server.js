@@ -724,13 +724,29 @@ app.get('/api/credits', async (req, res) => {
   }
 });
 
+async function fetchYoutubeTrailerIdFallback(title, year) {
+  if (!title) return null;
+  try {
+    const q = encodeURIComponent(`${title} ${year || ''} official trailer`.trim());
+    const res = await fetch(`https://www.youtube.com/results?search_query=${q}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+      },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+    return match ? match[1] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // GET /api/trailer?tmdbId=...&title=...&year=...
 app.get('/api/trailer', async (req, res) => {
   const apiKey = getTmdbApiKey();
-  if (!apiKey) {
-    return res.json({ status: 'missing_key', youtubeId: null });
-  }
-
   const rawTmdbId = req.query.tmdbId ? String(req.query.tmdbId).trim() : '';
   const title = req.query.title ? String(req.query.title).trim() : '';
   const year = req.query.year ? String(req.query.year).trim() : '';
@@ -741,39 +757,50 @@ app.get('/api/trailer', async (req, res) => {
     return res.json({ status: 'ok', youtubeId: cached, trailerUrl: cached ? `https://www.youtube.com/watch?v=${cached}` : null });
   }
 
-  try {
-    const tmdbId = await resolveTmdbMovieId(apiKey, rawTmdbId, title, year);
-    if (!tmdbId) {
-      trailerCache.set(cacheKey, null);
-      return res.json({ status: 'not_found', youtubeId: null });
+  let youtubeId = null;
+
+  // 1. Try TMDB first if configured (short 1-retry timeout so blocked networks fall back fast)
+  if (apiKey) {
+    try {
+      const tmdbId = await resolveTmdbMovieId(apiKey, rawTmdbId, title, year);
+      if (tmdbId) {
+        const vidUrl = `https://api.themoviedb.org/3/movie/${encodeURIComponent(tmdbId)}/videos?api_key=${encodeURIComponent(apiKey)}`;
+        const vData = await fetchJsonWithRetry(vidUrl, 1);
+        const videos = Array.isArray(vData?.results) ? vData.results : [];
+        const ytVideos = videos.filter(v => v.site === 'YouTube' && v.key);
+        const nonTrailerRe = /\b(full\s*movie|dialogue|scene|clip|song|jukebox|making|behind\s*the\s*scenes|interview|review|reaction)\b/i;
+        const trailersOnly = ytVideos.filter(
+          v => (v.type === 'Trailer' || v.type === 'Teaser') && !nonTrailerRe.test(v.name || '')
+        );
+        const best =
+          trailersOnly.find(v => v.type === 'Trailer' && v.official && /official\s*trailer/i.test(v.name || '')) ||
+          trailersOnly.find(v => v.type === 'Trailer' && v.official) ||
+          trailersOnly.find(v => v.type === 'Trailer') ||
+          trailersOnly.find(v => v.type === 'Teaser' && v.official) ||
+          trailersOnly.find(v => v.type === 'Teaser') ||
+          null;
+        youtubeId = best ? best.key : null;
+      }
+    } catch (_) {
+      // Fall through to YouTube search fallback
     }
+  }
 
-    const vidUrl = `https://api.themoviedb.org/3/movie/${encodeURIComponent(tmdbId)}/videos?api_key=${encodeURIComponent(apiKey)}`;
-    const vData = await fetchJsonWithRetry(vidUrl);
-    const videos = Array.isArray(vData?.results) ? vData.results : [];
-    const ytVideos = videos.filter(v => v.site === 'YouTube' && v.key);
-    const nonTrailerRe = /\b(full\s*movie|dialogue|scene|clip|song|jukebox|making|behind\s*the\s*scenes|interview|review|reaction)\b/i;
-    const trailersOnly = ytVideos.filter(
-      v => (v.type === 'Trailer' || v.type === 'Teaser') && !nonTrailerRe.test(v.name || '')
-    );
-    const best =
-      trailersOnly.find(v => v.type === 'Trailer' && v.official && /official\s*trailer/i.test(v.name || '')) ||
-      trailersOnly.find(v => v.type === 'Trailer' && v.official) ||
-      trailersOnly.find(v => v.type === 'Trailer') ||
-      trailersOnly.find(v => v.type === 'Teaser' && v.official) ||
-      trailersOnly.find(v => v.type === 'Teaser') ||
-      null;
+  // 2. Fallback: direct YouTube search (works even when TMDB is blocked/unreachable)
+  if (!youtubeId) {
+    youtubeId = await fetchYoutubeTrailerIdFallback(title, year);
+  }
 
-    const youtubeId = best ? best.key : null;
+  if (youtubeId) {
     trailerCache.set(cacheKey, youtubeId);
     return res.json({
       status: 'ok',
       youtubeId,
-      trailerUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : null
+      trailerUrl: `https://www.youtube.com/watch?v=${youtubeId}`
     });
-  } catch (err) {
-    return res.status(500).json({ status: 'error', youtubeId: null });
   }
+
+  return res.json({ status: 'not_found', youtubeId: null, trailerUrl: null });
 });
 
 async function fetchJustWatchProviders(title, year, region = 'IN') {

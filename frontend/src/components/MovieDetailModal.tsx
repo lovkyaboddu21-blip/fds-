@@ -189,7 +189,8 @@ export default function MovieDetailModal({
                     className="w-full h-full"
                     src={`https://www.youtube.com/embed/${resolvedYoutubeId}?autoplay=1&rel=0`}
                     title={`${movie.title} Trailer`}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                     allowFullScreen
                   />
                 </div>

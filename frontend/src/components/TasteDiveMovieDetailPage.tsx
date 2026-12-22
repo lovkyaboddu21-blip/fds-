@@ -514,7 +514,8 @@ export default function TasteDiveMovieDetailPage({
                     className="w-full h-full"
                     src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&rel=0`}
                     title={`${movie.title} Trailer`}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                     allowFullScreen
                   />
                   <div className="absolute top-2 right-2 flex items-center gap-1.5 z-10">
@@ -660,7 +661,8 @@ export default function TasteDiveMovieDetailPage({
                   className="w-full h-full"
                   src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&rel=0`}
                   title={`${movie.title} Trailer`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                 />
               ) : (
